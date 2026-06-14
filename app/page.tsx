@@ -3,25 +3,94 @@
 import { useState, type ChangeEvent } from "react";
 import {
   ChevronRight,
-  CloudLightning,
   FileText,
   LoaderCircle,
   Music,
+  Play,
   Upload,
   Sparkles,
 } from "lucide-react";
-import { getFoundryIQContext } from "@/lib/mockFoundryIQ";
+import { useMsal } from "@azure/msal-react";
 import MusicPlayer from "@/components/MusicPlayer";
+import SignInButton from "@/components/SignInButton";
+
+const refinementPrompts = [
+  "Make the track happier with brighter harmonies, uplifting melodic movement, and a sunny major-key feel.",
+  "Add more energy with a faster pulse, stronger rhythmic drive, and more forward momentum.",
+  "Make the track calmer with softer dynamics, slower pacing, and a peaceful atmospheric mood.",
+];
+
+const defaultBackground =
+  "radial-gradient(circle at top left, rgba(99,102,241,0.22), transparent 24%), radial-gradient(circle at bottom right, rgba(14,165,233,0.12), transparent 26%), linear-gradient(180deg, #050816 0%, #070b16 100%)";
+
+const moodColors: Record<string, string> = {
+  Cinematic:
+    "radial-gradient(circle at 30% 50%, rgba(99,102,241,0.35), transparent 60%), radial-gradient(circle at 70% 50%, rgba(139,92,246,0.2), transparent 60%)",
+  "Cinematic Score": "radial-gradient(circle at 30% 50%, rgba(99,102,241,0.35), transparent 60%)",
+  "High Energy Synthwave":
+    "radial-gradient(circle at 30% 50%, rgba(251,146,60,0.35), transparent 60%), radial-gradient(circle at 70% 50%, rgba(239,68,68,0.2), transparent 60%)",
+  "Uplifting Pop":
+    "radial-gradient(circle at 50% 30%, rgba(250,204,21,0.3), transparent 60%), radial-gradient(circle at 50% 70%, rgba(52,211,153,0.2), transparent 60%)",
+  "Calm Ambient":
+    "radial-gradient(circle at 30% 50%, rgba(14,165,233,0.35), transparent 60%), radial-gradient(circle at 70% 50%, rgba(6,182,212,0.2), transparent 60%)",
+  "Dark Ambient":
+    "radial-gradient(circle at 50% 50%, rgba(15,23,42,0.8), transparent 60%), radial-gradient(circle at 30% 70%, rgba(109,40,217,0.2), transparent 60%)",
+  "Acoustic Folk":
+    "radial-gradient(circle at 40% 40%, rgba(180,83,9,0.3), transparent 60%), radial-gradient(circle at 60% 60%, rgba(120,53,15,0.2), transparent 60%)",
+  "Minimal Electronic": "radial-gradient(circle at 50% 50%, rgba(51,65,85,0.5), transparent 60%)",
+  "Balanced Electronic": "radial-gradient(circle at 30% 50%, rgba(59,130,246,0.25), transparent 60%)",
+};
+
+const moodGlowColors: Record<string, string> = {
+  Cinematic: "rgba(99,102,241,0.72)",
+  "Cinematic Score": "rgba(99,102,241,0.72)",
+  "Cinematic Synthwave": "rgba(139,92,246,0.7)",
+  "High Energy Synthwave": "rgba(251,146,60,0.72)",
+  "Uplifting Pop": "rgba(250,204,21,0.68)",
+  "Calm Ambient": "rgba(14,165,233,0.68)",
+  "Dark Ambient": "rgba(109,40,217,0.68)",
+  "Acoustic Folk": "rgba(180,83,9,0.65)",
+  "Minimal Electronic": "rgba(51,65,85,0.7)",
+  "Balanced Electronic": "rgba(59,130,246,0.65)",
+};
+
+interface MusicData {
+  notes: string[];
+  durations: number[];
+  bpm: number;
+  genre: string;
+  description: string;
+}
+
+interface TrackHistoryItem extends MusicData {
+  id: string;
+}
+
+function removePreviousRefinements(value: string) {
+  return refinementPrompts.reduce((cleanPrompt, refinement) => cleanPrompt.replace(refinement, ""), value).trim();
+}
+
+async function loadMusicContext(prompt: string) {
+  const response = await fetch("/api/search-context", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ prompt }),
+  });
+
+  if (!response.ok) {
+    throw new Error("Unable to load music context.");
+  }
+
+  return (await response.json()) as { context: string; citations: string[] };
+}
 
 export default function Home() {
+  const { accounts } = useMsal();
+  const signedInName = accounts[0]?.name ?? accounts[0]?.username;
   const [prompt, setPrompt] = useState("Compose a cinematic synthwave theme with evolving textures and a driving groove.");
-  const [musicData, setMusicData] = useState<{
-    notes: string[];
-    durations: number[];
-    bpm: number;
-    genre: string;
-    description: string;
-  }>({
+  const [musicData, setMusicData] = useState<MusicData>({
     notes: ["C4", "E4", "G4", "A4", "G4", "E4", "D4", "C4"],
     durations: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 1],
     bpm: 124,
@@ -35,15 +104,46 @@ export default function Home() {
   const [uploadedText, setUploadedText] = useState<string | null>(null);
   const [iqContext, setIqContext] = useState<string | null>(null);
   const [iqCitations, setIqCitations] = useState<string[] | null>(null);
+  const [trackHistory, setTrackHistory] = useState<TrackHistoryItem[]>([]);
+  const backgroundGradient = moodColors[musicData.genre] ?? defaultBackground;
+  const moodGlowColor = moodGlowColors[musicData.genre] ?? "rgba(99,102,241,0.55)";
+
+  const addTrackToHistory = (track: MusicData) => {
+    setTrackHistory((currentHistory) => [
+      {
+        ...track,
+        id: `${track.genre}-${track.bpm}-${Date.now()}`,
+      },
+      ...currentHistory,
+    ].slice(0, 5));
+  };
+
+  const restoreTrack = (track: TrackHistoryItem) => {
+    const restoredTrack: MusicData = {
+      notes: track.notes,
+      durations: track.durations,
+      bpm: track.bpm,
+      genre: track.genre,
+      description: track.description,
+    };
+
+    setMusicData(restoredTrack);
+    setIsPlaying(true);
+  };
 
   const handleGenerate = async (nextPrompt = prompt) => {
     setIsLoading(true);
-    const foundryContext = getFoundryIQContext(nextPrompt, uploadedText ?? undefined);
-    const iqData = foundryContext.context;
-    setIqContext(foundryContext.context);
-    setIqCitations(foundryContext.citations);
 
     try {
+      const searchContext = await loadMusicContext(nextPrompt);
+      const uploadedContext = uploadedText
+        ? `\n\nUploaded document context: ${uploadedText.slice(0, 800).replace(/\s+/g, " ")}`
+        : "";
+      const iqData = `${searchContext.context}${uploadedContext}`;
+
+      setIqContext(iqData);
+      setIqCitations(searchContext.citations);
+
       const response = await fetch("/api/generate", {
         method: "POST",
         headers: {
@@ -58,6 +158,7 @@ export default function Home() {
 
       const generatedMusic = await response.json();
       setMusicData(generatedMusic);
+      addTrackToHistory(generatedMusic);
       setIsPlaying(true);
     } catch (error) {
       console.error("Track generation failed:", error);
@@ -67,7 +168,8 @@ export default function Home() {
   };
 
   const handleRefine = (refinement: string) => {
-    const nextPrompt = `${prompt.trim()} ${refinement}`;
+    const basePrompt = removePreviousRefinements(prompt);
+    const nextPrompt = `${basePrompt} ${refinement}`;
     setPrompt(nextPrompt);
     handleGenerate(nextPrompt);
   };
@@ -93,7 +195,7 @@ export default function Home() {
   };
 
   return (
-    <div className="min-h-screen px-6 py-6 lg:px-10">
+    <div className="min-h-screen px-6 py-6 transition-all duration-1000 lg:px-10" style={{ background: backgroundGradient }}>
       <header className="mb-8 flex flex-col gap-6 rounded-[32px] border border-slate-700/70 bg-slate-950/80 p-6 shadow-[0_40px_120px_rgba(15,23,42,0.45)] backdrop-blur-xl lg:flex-row lg:items-center lg:justify-between">
         <div className="space-y-2">
           <div className="inline-flex items-center gap-3 rounded-full bg-slate-900/80 px-4 py-2 text-sm text-slate-300 shadow-inner shadow-black/10">
@@ -105,14 +207,13 @@ export default function Home() {
               MelodyMind IQ
             </p>
             <p className="mt-2 max-w-2xl text-sm leading-7 text-slate-400 sm:text-base">
-              Turn ideas & context into music with a premium AI-driven composer interface powered by Foundry IQ.
+              {signedInName
+                ? `Welcome, ${signedInName}. Turn ideas & context into music with a premium AI-driven composer interface powered by Foundry IQ.`
+                : "Turn ideas & context into music with a premium AI-driven composer interface powered by Foundry IQ."}
             </p>
           </div>
         </div>
-        <button className="inline-flex items-center gap-3 rounded-full bg-violet-500 px-5 py-3 text-sm font-semibold text-white shadow-[0_20px_60px_rgba(139,92,246,0.28)] transition hover:bg-violet-400">
-          <CloudLightning className="h-4 w-4" />
-          Sign in with Microsoft
-        </button>
+        <SignInButton />
       </header>
 
       <main className="grid gap-6 lg:grid-cols-[320px_minmax(0,1fr)_320px]">
@@ -177,9 +278,9 @@ export default function Home() {
 
           <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-1">
             {[
-              ["Make it Happier", "Make the track happier with brighter harmonies, uplifting melodic movement, and a sunny major-key feel."],
-              ["Add More Energy", "Add more energy with a faster pulse, stronger rhythmic drive, and more forward momentum."],
-              ["Make it Calmer", "Make the track calmer with softer dynamics, slower pacing, and a peaceful atmospheric mood."],
+              ["Make it Happier", refinementPrompts[0]],
+              ["Add More Energy", refinementPrompts[1]],
+              ["Make it Calmer", refinementPrompts[2]],
             ].map(([label, refinement]) => (
               <button
                 key={label}
@@ -192,9 +293,42 @@ export default function Home() {
               </button>
             ))}
           </div>
+
+          {trackHistory.length > 0 ? (
+            <div className="rounded-3xl border border-slate-700/80 bg-slate-950/90 p-4">
+              <p className="text-xs uppercase tracking-[0.24em] text-slate-500">Track history</p>
+              <div className="mt-4 space-y-3">
+                {trackHistory.map((track) => (
+                  <div
+                    key={track.id}
+                    className="flex items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/80 px-3 py-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-slate-100">{track.genre}</p>
+                      <p className="text-xs text-slate-500">{track.bpm} BPM</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => restoreTrack(track)}
+                      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-violet-500 text-white transition hover:bg-violet-400"
+                      aria-label={`Play ${track.genre}`}
+                    >
+                      <Play className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
         </section>
 
-        <section className="glass-card rounded-[32px] p-6">
+        <section className="glass-card relative overflow-hidden rounded-[32px] p-6">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute left-1/2 top-1/2 h-72 w-72 -translate-x-1/2 -translate-y-1/2 rounded-full opacity-30 blur-3xl transition-all duration-1000"
+            style={{ background: moodGlowColor }}
+          />
+          <div className="relative z-10">
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div>
               <p className="text-xs uppercase tracking-[0.24em] text-slate-500">Now playing</p>
@@ -226,6 +360,7 @@ export default function Home() {
               <p className="text-xs uppercase tracking-[0.24em] text-slate-500">Description</p>
               <p className="mt-2 text-sm leading-7 text-slate-300">{musicData.description}</p>
             </div>
+          </div>
           </div>
         </section>
 

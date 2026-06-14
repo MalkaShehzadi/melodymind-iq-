@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import * as Tone from "tone";
+import MidiWriter from "midi-writer-js";
 import { Download, LoaderCircle, Play, Pause, Square } from "lucide-react";
 
 interface MusicPlayerProps {
@@ -26,6 +27,24 @@ const padChords: Record<string, string[]> = {
 function getPadChord(note: string) {
   const root = note.match(/[A-G]/)?.[0] ?? "C";
   return padChords[root] ?? padChords.C;
+}
+
+function beatDurationToMidiDuration(duration: number) {
+  const durationMap: Record<string, string | string[]> = {
+    "0.25": "16",
+    "0.5": "8",
+    "0.75": "d8",
+    "1": "4",
+    "1.25": ["4", "16"],
+    "1.5": "d4",
+    "2": "2",
+    "2.5": ["2", "8"],
+    "3": "d2",
+    "4": "1",
+  };
+  const roundedDuration = Math.round(duration * 4) / 4;
+
+  return durationMap[String(roundedDuration)] ?? "4";
 }
 
 export default function MusicPlayer({
@@ -253,6 +272,40 @@ export default function MusicPlayer({
     }, trackLengthSeconds * 1000);
   };
 
+  const handleMidiExport = () => {
+    const track = new MidiWriter.Track();
+
+    track.addTrackName("MelodyMind IQ Track");
+    track.setTempo(playerBpm);
+    track.addEvent(new MidiWriter.ProgramChangeEvent({ instrument: 88 }));
+    notes.forEach((note, index) => {
+      track.addEvent(
+        new MidiWriter.NoteEvent({
+          pitch: [note],
+          duration: beatDurationToMidiDuration(durations[index] ?? 1),
+          velocity: 62,
+        }),
+      );
+    });
+
+    const writer = new MidiWriter.Writer(track);
+    const midiBytes = writer.buildFile();
+    const midiBuffer = new ArrayBuffer(midiBytes.byteLength);
+
+    new Uint8Array(midiBuffer).set(midiBytes);
+
+    const blob = new Blob([midiBuffer], { type: "audio/midi" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = "melodymind-track.mid";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="rounded-[32px] border border-slate-700/80 bg-slate-950/90 p-5 shadow-[0_30px_80px_rgba(15,23,42,0.4)]">
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -316,6 +369,14 @@ export default function MusicPlayer({
           >
             {isDownloading ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
             {isDownloading ? "Recording..." : "Download Track"}
+          </button>
+          <button
+            type="button"
+            onClick={handleMidiExport}
+            className="inline-flex items-center justify-center gap-2 rounded-3xl bg-slate-100 px-5 py-3 text-sm font-semibold text-slate-950 transition hover:bg-white"
+          >
+            <Download className="h-4 w-4" />
+            Export MIDI
           </button>
         </div>
       </div>
