@@ -66,17 +66,18 @@ If Azure OpenAI or Azure AI Search are unreachable or unconfigured, the app **de
 
 ## Tech Stack
 
-Layer	: Technology
-Framework	: Next.js 16 — App Router and Turbopack
-Language	: TypeScript
-UI:	React 19, Tailwind CSS v4, and Lucide React icons
-Authentication:	Microsoft Entra ID using @azure/msal-browser and @azure/msal-react
-AI Generation	Azure OpenAI using gpt-4.1-mini; raw fetch with the Chat Completions API and Responses API fallback
-Retrieval	Azure AI Search using a custom music-context index
-Audio Synthesis	Tone.js — PolySynth, AMSynth, Chorus, Reverb, Analyser, Transport, and Part scheduling
-Audio Export	Browser MediaRecorder API using WebM/Opus
-MIDI Export	midi-writer-js
-Fallback Generation	Deterministic, mood-keyword-based rule engine in lib/musicGenerator.ts
+
+Layer	Technology
+Framework	Next.js 16 (App Router, Turbopack)
+Language	TypeScript
+UI	React 19, Tailwind CSS v4, Lucide React icons
+Authentication	Microsoft Entra ID via @azure/msal-browser + @azure/msal-react
+AI generation	Azure OpenAI (gpt-4.1-mini), via raw fetch — Chat Completions API with Responses API fallback
+Retrieval	Azure AI Search (custom music-context index)
+Audio synthesis	Tone.js (PolySynth, AMSynth, Chorus, Reverb, Analyser, Transport/Part scheduling)
+Audio export	Browser MediaRecorder API (WebM/Opus)
+MIDI export	midi-writer-js
+Fallback generation	Deterministic, mood-keyword-based rule engine (lib/musicGenerator.ts)
 
 ---
 
