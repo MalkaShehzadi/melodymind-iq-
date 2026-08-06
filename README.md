@@ -225,6 +225,4 @@ Next.js · React · TypeScript · Tailwind CSS · Tone.js · Azure OpenAI · Azu
 
 ---
 
-## License
 
-*(Add your chosen license here — e.g. MIT — or state "All rights reserved" if this is not yet licensed for reuse.)*
